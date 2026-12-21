@@ -997,8 +997,8 @@
   </div>
 
   <script>
-    // === SAMBUNGAN API GOOGLE APPS SCRIPT ANDA (TERKINI) ===
-    const API_URL = 'https://script.google.com/macros/s/AKfycbwKrUN9FcxJiFjg6qyiu4MIE-_DvUtFuIaOKKCjfHDDy2CrwksHhHf8XSBnm_wNKu4/exec';
+    // === SAMBUNGAN API GOOGLE APPS SCRIPT ANDA (WEB APP /exec) ===
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxZqzLM83ZscnLiyNqchOeuB45ODdxGJZFSP-bpsBaHSPsoSNbLC2DCPhHoA1qkMDrp/exec';
 
     const state = {
       settings: {},
@@ -1006,6 +1006,7 @@
       products: [],
       favourites: [],
       latest: [],
+      homeVideos: [],
       videos: [],
       activeCategory: 'all',
       searchQuery: '',
@@ -1055,7 +1056,6 @@
       return raw;
     }
 
-    // Rekod pelawat secara senyap (tidak melambatkan laman web)
     function trackVisit() {
       const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth <= 768;
       const device = isMobile ? 'Mobile' : 'Desktop';
@@ -1065,7 +1065,6 @@
       }).catch(() => {});
     }
 
-    // Rekod klik affiliate secara senyap (pautan TikTok terus terbuka)
     function trackProductClick(product) {
       if (!product) return;
       const url = `${API_URL}?action=trackClick&id=${encodeURIComponent(product.id || '')}&title=${encodeURIComponent(product.title || '')}`;
@@ -1076,7 +1075,7 @@
       const s = state.settings || {};
       const heroHeadline = pickVal(s, ['hero_headline', 'heroHeadline', 'headline']);
       const heroSub = pickVal(s, ['hero_subheadline', 'hero_sub_headline', 'heroSubheadline', 'subheadline']);
-      const heroCover = pickVal(s, ['hero_cover_url', 'hero_cover_image', 'hero_image_url', 'hero_image', 'hero_url']);
+      const heroCover = pickVal(s, ['hero_cover_url', 'hero_cover_image', 'hero_image_url', 'hero_image', 'hero_url', 'hero_cover']);
       const aboutPhoto = pickVal(s, ['about_photo_url', 'about_section_photo', 'about_image_url', 'about_photo', 'about_image']);
       const aboutTitle = pickVal(s, ['about_title', 'about_section_title', 'aboutTitle']);
       const aboutBio = pickVal(s, ['about_bio', 'about_section_bio', 'aboutBio']);
@@ -1200,9 +1199,13 @@
       $('catalogGrid').innerHTML = filtered.map(productCardHtml).join('');
     }
 
+    function getDisplayedVideos() {
+      if (state.showAllVideos) return state.videos || [];
+      return (state.homeVideos && state.homeVideos.length) ? state.homeVideos : (state.videos || []).slice(0, 3);
+    }
+
     function renderVideos() {
-      const allVids = state.videos || [];
-      const list = state.showAllVideos ? allVids : allVids.slice(0, 3);
+      const list = getDisplayedVideos();
       $('toggleAllVideosBtn').textContent = state.showAllVideos ? 'Show less ↑' : 'All videos ↗';
       if (!list.length) {
         $('videosGrid').innerHTML = '<div class="empty-state">Styling videos will appear here soon.</div>';
@@ -1247,7 +1250,9 @@
       $('mProdTitle').textContent = p.title || '';
       $('mProdDesc').textContent = p.full_desc || p.short_desc || '';
 
-      const rawHighlights = String(p.highlights_pipe || p.highlights || '').split(/\||\n/).map((s) => s.trim()).filter(Boolean);
+      const rawHighlights = Array.isArray(p.highlights)
+        ? p.highlights.map((s) => String(s || '').trim()).filter(Boolean)
+        : String(p.highlights_pipe || p.highlights || '').split(/\||\n/).map((s) => s.trim()).filter(Boolean);
       $('mProdHighlights').innerHTML = rawHighlights.map((h) => `<li>${esc(h)}</li>`).join('');
 
       const btn = $('mProdShopBtn');
@@ -1258,7 +1263,7 @@
     }
 
     function openVideoModal(idx) {
-      const list = state.showAllVideos ? state.videos : state.videos.slice(0, 3);
+      const list = getDisplayedVideos();
       const v = list[idx];
       if (!v) return;
 
@@ -1353,20 +1358,21 @@
     $('closeVideoModal').addEventListener('click', closeVideo);
     $('videoModal').addEventListener('click', (e) => { if (e.target === $('videoModal')) closeVideo(); });
 
-    // Muat turun data terkini terus daripada Google Sheets melalui API_URL
     async function init() {
       $('adminPortalLink').href = API_URL + '?page=admin';
       trackVisit();
       try {
         const res = await fetch(`${API_URL}?action=getPublicData`);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        const raw = await res.json();
+        const data = (raw && raw.data && !raw.products) ? raw.data : raw;
 
         state.settings = normalizeSettings(data.settings);
         state.categories = data.categories || [];
         state.products = data.products || [];
-        state.favourites = data.favourites || [];
-        state.latest = data.latest || [];
+        state.favourites = data.currentFavourites || data.favourites || [];
+        state.latest = data.latestFinds || data.latest || [];
+        state.homeVideos = data.homeVideos || [];
         state.videos = data.videos || [];
 
         renderSettings();
@@ -1377,7 +1383,7 @@
         renderCatalog();
       } catch (err) {
         console.error('Failed to load storefront data:', err);
-        $('catalogGrid').innerHTML = '<div class="empty-state">Unable to load data. Please ensure Code.gs has been updated with the JSON API and deployed as a new version.</div>';
+        $('catalogGrid').innerHTML = '<div class="empty-state">Unable to load data. Please ensure Code.gs is deployed as a Web app (Anyone) and returns JSON on ?action=getPublicData.</div>';
       }
     }
 
